@@ -7,3 +7,8 @@ __pycache__/
 hc.sqlite
 hc/local_settings.py
 static-collected
+
+# pooch / benchmark
+.venv-agent/
+composer-audit.txt
+python-audit.txt
