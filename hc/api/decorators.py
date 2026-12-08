@@ -31,11 +31,36 @@ def _get_api_version(request: HttpRequest) -> int:
 
 
 def authorize(f: ViewFunc) -> ViewFunc:
+    # Reject NUL characters in JSON payload for POST requests
+    def contains_nul(data):
+        if isinstance(data, dict):
+            return any(contains_nul(v) for v in data.values())
+        if isinstance(data, list):
+            return any(contains_nul(v) for v in data)
+        if isinstance(data, str):
+            return "\x00" in data
+        return False
+    # Reject NUL characters in JSON payload for POST requests
+    def contains_nul(data):
+        if isinstance(data, dict):
+            return any(contains_nul(v) for v in data.values())
+        if isinstance(data, list):
+            return any(contains_nul(v) for v in data)
+        if isinstance(data, str):
+            return "\x00" in data
+        return False
+    # Reject NUL characters in JSON payload for POST requests
+    def contains_nul(data):
+        if isinstance(data, dict):
+            return any(contains_nul(v) for v in data.values())
+        if isinstance(data, list):
+            return any(contains_nul(v) for v in data)
+        if isinstance(data, str):
+            return "\x00" in data
+        return False
     @wraps(f)
     def wrapper(request: ApiRequest, *args: Any, **kwds: Any) -> HttpResponse:
-        # For POST requests, we may need to look for the API key inside the
-        # request body. Parse the body and put it in request.json
-        # so views can avoid parsing it again.
+        # For POST requests, parse JSON body
         if request.method == "POST" and request.body:
             try:
                 request.json = json.loads(request.body.decode())
@@ -45,6 +70,10 @@ def authorize(f: ViewFunc) -> ViewFunc:
                 return error("json validation error: value is not an object")
         else:
             request.json = {}
+
+        # Reject NUL characters in JSON payload
+        if contains_nul(request.json):
+            return JsonResponse({"error": "NUL character not allowed in input"}, status=400)
 
         if "HTTP_X_API_KEY" in request.META:
             api_key = request.META["HTTP_X_API_KEY"]
@@ -69,8 +98,18 @@ def authorize(f: ViewFunc) -> ViewFunc:
 
 
 def authorize_read(f: ViewFunc) -> ViewFunc:
+    # Reject NUL characters in query parameters before auth
+    def contains_nul_in_get(request):
+        for key, values in request.GET.lists():
+            for v in values:
+                if "\x00" in v:
+                    return True
+        return False
     @wraps(f)
     def wrapper(request: ApiRequest, *args: Any, **kwds: Any) -> HttpResponse:
+        # Reject NUL characters in query parameters
+        if contains_nul_in_get(request):
+            return JsonResponse({"error": "NUL character not allowed in query parameters"}, status=400)
         if "HTTP_X_API_KEY" in request.META:
             api_key = request.META["HTTP_X_API_KEY"]
         else:

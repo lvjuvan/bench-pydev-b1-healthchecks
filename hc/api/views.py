@@ -372,6 +372,13 @@ def _update(check: Check, spec: Spec, v: int) -> None:
 
 @authorize_read
 def get_checks(request: ApiRequest) -> JsonResponse:
+    # Reject NUL characters in query parameters
+    for tag in request.GET.getlist('tag'):
+        if '\x00' in tag:
+            return JsonResponse({"error": "NUL character not allowed in query parameters"}, status=400)
+    slug = request.GET.get('slug')
+    if slug and '\x00' in slug:
+        return JsonResponse({"error": "NUL character not allowed in query parameters"}, status=400)
     q = Check.objects.filter(project=request.project)
     if not request.readonly:
         # Use QuerySet.only() and Prefetch() to prefetch channel codes only:
@@ -397,6 +404,18 @@ def get_checks(request: ApiRequest) -> JsonResponse:
 
 @authorize
 def create_check(request: ApiRequest) -> HttpResponse:
+    # Reject any NUL characters in JSON payload strings
+    def contains_nul(data):
+        if isinstance(data, dict):
+            return any(contains_nul(v) for v in data.values())
+        if isinstance(data, list):
+            return any(contains_nul(v) for v in data)
+        if isinstance(data, str):
+            return "\x00" in data
+        return False
+    if contains_nul(request.json):
+        return JsonResponse({"error": "NUL character not allowed in input"}, status=400)
+
     try:
         spec = Spec.model_validate(request.json, strict=True)
     except ValidationError as e:
