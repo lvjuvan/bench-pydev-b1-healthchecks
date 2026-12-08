@@ -116,12 +116,13 @@ class CreateCheckTestCase(BaseTestCase):
 
     def test_it_assigns_channels(self) -> None:
         channel = Channel.objects.create(project=self.project)
-
         r = self.post({"channels": "*"})
         self.assertEqual(r.status_code, 201)
-
         check = Check.objects.get()
         self.assertEqual(check.channel_set.get(), channel)
+
+    def test_it_rejects_nul_in_string_fields(self) -> None:
+        self.post({"name": "Foo\u0000Bar"}, expect_fragment="NUL")
 
     def test_it_sets_channel_by_name(self) -> None:
         channel = Channel.objects.create(project=self.project, name="alerts")

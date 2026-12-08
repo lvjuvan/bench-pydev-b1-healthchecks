@@ -125,7 +125,13 @@ class Spec(BaseModel):
                 next(oncalendar_it)
             except (OnCalendarError, StopIteration):
                 raise PydanticCustomError("cron_syntax", "not a valid expression")
+        return v
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_nul(cls, v: Any) -> Any:
+        if isinstance(v, str) and "\x00" in v:
+            raise PydanticCustomError("nul_character", "contains NUL")
         return v
 
     def kind(self) -> str | None:
@@ -152,6 +158,7 @@ CUSTOM_ERRORS = {
     "cron_syntax": "%s is not a valid cron or OnCalendar expression",
     "tz_syntax": "%s is not a valid timezone",
     "time_delta_type": "%s is not a number",
+    "nul_character": "%s contains NUL character",
 }
 
 
@@ -379,11 +386,17 @@ def get_checks(request: ApiRequest) -> JsonResponse:
         q = q.prefetch_related(Prefetch("channel_set", queryset=channel_q))
 
     tags = set(request.GET.getlist("tag"))
+    # Reject NUL characters in tags
+    if any("\x00" in tag for tag in tags):
+        return JsonResponse({"error": "contains NUL"}, status=400)
     for tag in tags:
         # approximate filtering by tags
         q = q.filter(tags__contains=tag)
 
     if slug := request.GET.get("slug"):
+        # Reject NUL in slug
+        if "\x00" in slug:
+            return JsonResponse({"error": "contains NUL"}, status=400)
         q = q.filter(slug=slug)
 
     checks = []

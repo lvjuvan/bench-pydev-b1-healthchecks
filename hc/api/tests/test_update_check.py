@@ -259,6 +259,10 @@ class UpdateCheckTestCase(BaseTestCase):
         r = self.post(self.check.code, {"desc": 123})
         self.assertEqual(r.status_code, 400)
 
+    def test_it_rejects_nul_in_string_fields(self) -> None:
+        r = self.post(self.check.code, {"name": "Foo\u0000Bar"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("NUL", r.json()["error"]) 
     def test_it_rejects_null_values(self) -> None:
         for field in [
             "channels",
