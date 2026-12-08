@@ -178,6 +178,7 @@ class DowntimeRecorder:
 
 
 class Check(models.Model):
+    maintenance = models.JSONField(default=list, blank=True)  # List of maintenance windows
     name = models.CharField(max_length=100, blank=True)
     slug = models.CharField(max_length=100, blank=True)
     tags = models.CharField(max_length=500, blank=True)
@@ -367,6 +368,28 @@ class Check(models.Model):
     def matches_tag_set(self, tag_set: set[str]) -> bool:
         return tag_set.issubset(self.tags_list())
 
+    def in_maintenance(self, when: datetime) -> bool:
+        """Return True if `when` falls within any maintenance window."""
+        for w in self.maintenance:
+            schedule = w.get("schedule")
+            duration = w.get("duration")
+            tz_name = w.get("tz")
+            if not schedule or not duration or not tz_name:
+                continue
+            try:
+                tz = ZoneInfo(tz_name)
+            except Exception:
+                continue
+            now_local = when.astimezone(tz)
+            start_iter = CronSim(schedule, now_local - td(minutes=duration))
+            try:
+                start = next(start_iter)
+            except Exception:
+                continue
+            if start <= now_local < start + td(minutes=duration):
+                return True
+        return False
+
     def channels_str(self) -> str:
         """Return a comma-separated string of assigned channel codes."""
 
@@ -433,6 +456,8 @@ class Check(models.Model):
         elif self.kind in ("cron", "oncalendar"):
             result["schedule"] = self.schedule
             result["tz"] = self.tz
+        # Include maintenance windows
+        result["maintenance"] = self.maintenance
 
         return result
 
@@ -1231,6 +1256,10 @@ class Flip(models.Model):
 
         if self.new_status not in ("up", "down"):
             raise NotImplementedError(f"Unexpected status: {self.new_status}")
+
+        # Suppress notifications during maintenance windows
+        if self.owner.in_maintenance(now()):
+            return []
 
         q = self.owner.channel_set.exclude(disabled=True)
         q = q.order_by(F("last_notify_duration").asc(nulls_last=True))

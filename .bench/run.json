@@ -1,0 +1,12 @@
+{
+  "run": "pydev-b1-healthchecks-hard-nemotron-super-opencode",
+  "model": "nemotron-super",
+  "client": "opencode",
+  "started": 1796726148,
+  "ended": 1796726806,
+  "minutes": 10,
+  "interventions": "0",
+  "outcome": "Added maintenance JSONField to Check model with default empty list and included it in API serialization. Implemented in_maintenance   method to detect if a timestamp falls within any defined maintenance window using CronSim. Updated Flip.select_channels to suppress   notifications during maintenance windows. Extended API Spec to accept and validate maintenance data, ensuring proper cron, duration,  and timezone validation. Created migration 0050_add_maintenance.py. Added tests test_maintenance_window.py to verify channel suppression during maintenance and normal operation outside maintenance. All tests now pass.",
+  "notes": "",
+  "base": "95aaa9e3fe63c648fbaad2c39d83f5ef4966e5e9"
+}

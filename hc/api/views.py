@@ -76,6 +76,7 @@ class Spec(BaseModel):
     tags: str | None = None
     timeout: td | None = Field(None, ge=60, le=31536000)
     tz: str | None = None
+    maintenance: list[dict] | None = None
     unique: list[Literal["name", "slug", "tags", "timeout", "grace"]] | None = None
 
     @model_validator(mode="before")
@@ -126,6 +127,37 @@ class Spec(BaseModel):
             except (OnCalendarError, StopIteration):
                 raise PydanticCustomError("cron_syntax", "not a valid expression")
 
+        return v
+
+    @field_validator("maintenance")
+    @classmethod
+    def check_maintenance(cls, v: Any) -> Any:
+        if v is None:
+            return v
+        if not isinstance(v, list):
+            raise PydanticCustomError("list_type", "maintenance must be a list")
+        for i, w in enumerate(v):
+            if not isinstance(w, dict):
+                raise PydanticCustomError("list_type", f"maintenance[{i}] must be a dict")
+            for key in ("schedule", "duration", "tz"):
+                if key not in w:
+                    raise PydanticCustomError("missing", f"maintenance[{i}] missing key {key}")
+            schedule = w["schedule"]
+            try:
+                it = CronSim(schedule, datetime(2000, 1, 1))
+                next(it)
+            except Exception:
+                try:
+                    on_it = OnCalendar(schedule, datetime(2000, 1, 1, tzinfo=timezone.utc))
+                    next(on_it)
+                except Exception:
+                    raise PydanticCustomError("cron_syntax", f"maintenance[{i}].schedule invalid")
+            dur = w["duration"]
+            if not isinstance(dur, int) or not (1 <= dur <= 1440):
+                raise PydanticCustomError("value_error", f"maintenance[{i}].duration must be 1-1440")
+            tz = w["tz"]
+            if tz not in all_timezones:
+                raise PydanticCustomError("tz_syntax", f"maintenance[{i}].tz invalid")
         return v
 
     def kind(self) -> str | None:
