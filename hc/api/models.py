@@ -207,6 +207,8 @@ class Check(models.Model):
     has_confirmation_link = models.BooleanField(default=False)
     alert_after = models.DateTimeField(null=True, blank=True, editable=False)
     status = models.CharField(max_length=6, choices=STATUSES, default="new")
+    maintenance = models.JSONField(default=list, blank=True)  # List of maintenance windows
+    maintenance = models.JSONField(default=list, blank=True)  # List of maintenance windows
 
     class Meta:
         indexes = [
@@ -348,6 +350,68 @@ class Check(models.Model):
 
         return "up"
 
+    def is_in_maintenance(self, when: datetime | None = None) -> bool:
+        """Return True if the given time (or now) falls within any maintenance window.
+        The check's `maintenance` field is a list of windows, each a dict with keys:
+        - schedule: cron expression or OnCalendar expression
+        - duration: minutes (int)
+        - tz: IANA timezone string
+        """
+        if when is None:
+            when = now()
+        for win in self.maintenance:
+            schedule = win.get('schedule')
+            duration = win.get('duration')
+            tz = win.get('tz')
+            if not schedule or not duration or not tz:
+                continue
+            try:
+                duration_min = int(duration)
+            except Exception:
+                continue
+            # Determine schedule kind (cron if looks like cron)
+            is_cron = False
+            if "\n" not in schedule.strip() and len(schedule.split()) == 5:
+                is_cron = True
+            try:
+                if is_cron:
+                    it = CronSim(schedule, when.astimezone(ZoneInfo(tz)))
+                else:
+                    it = OnCalendar(schedule, when.astimezone(ZoneInfo(tz)))
+                start = next(it)
+            except Exception:
+                continue
+            start_utc = start.astimezone(timezone.utc)
+            end_utc = start_utc + td(minutes=duration_min)
+            if start_utc <= when <= end_utc:
+                return True
+        return False
+        """Return current status for display."""
+        frozen_now = now()
+
+        if self.last_start:
+            if frozen_now >= self.last_start + self.grace:
+                return "down"
+            elif with_started:
+                return "started"
+
+        if self.status in ("new", "paused", "down"):
+            return self.status
+
+        grace_start = self.get_grace_start(with_started=False)
+        if grace_start is None:
+            # next elapse is "never", so this check will stay up indefinitely
+            return "up"
+
+        grace_end = grace_start + self.grace
+        if frozen_now >= grace_end:
+            return "down"
+
+        if frozen_now >= grace_start:
+            return "grace"
+
+        return "up"
+
     def lock_and_delete(self) -> None:
         """Acquire a DB lock for this check, then delete the check.
 
@@ -385,8 +449,12 @@ class Check(models.Model):
         return hashlib.sha1(code_half.encode()).hexdigest()
 
     def to_dict(self, *, readonly: bool = False, v: int = 3) -> CheckDict:
+        """Return dict representation, including maintenance windows."""
+        """Return dict representation, including maintenance windows."""
         with_started = v == 1
         result: CheckDict = {
+            "maintenance": self.maintenance,
+
             "name": self.name,
             "slug": self.slug,
             "tags": self.tags,
@@ -1216,25 +1284,33 @@ class Flip(models.Model):
             "up": 1 if self.new_status == "up" else 0,
         }
 
+
     def select_channels(self) -> list[Channel]:
         """Return a list of channels that need to be notified.
 
         * Exclude all channels for new->up and paused->up transitions.
-        * Exclude disabled channels
-        * Exclude channels where transport.is_noop(status) returns True
-        * Sort channels by last_notify_duration (shorter durations first)
+        * Exclude disabled channels.
+        * Exclude channels where transport.is_noop(status) returns True.
+        * Sort channels by last_notify_duration (shorter durations first).
+        * Exclude notifications during maintenance windows.
         """
-
         # Don't send alerts on new->up and paused->up transitions
         if self.new_status == "up" and self.old_status in ("new", "paused"):
             return []
 
-        if self.new_status not in ("up", "down"):
-            raise NotImplementedError(f"Unexpected status: {self.new_status}")
+        # Exclude if the check is currently in a maintenance window
+        if self.owner.is_in_maintenance():
+            return []
 
+        # Exclude disabled channels and transports that are no-op
         q = self.owner.channel_set.exclude(disabled=True)
         q = q.order_by(F("last_notify_duration").asc(nulls_last=True))
-        return [ch for ch in q if not ch.transport.is_noop(self.new_status)]
+        channels = []
+        for ch in q:
+            if ch.transport.is_noop(self.new_status):
+                continue
+            channels.append(ch)
+        return channels
 
     def reason_long(self) -> str | None:
         if self.reason == "timeout":

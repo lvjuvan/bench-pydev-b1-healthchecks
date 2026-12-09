@@ -61,6 +61,10 @@ class Spec(BaseModel):
     channels: str | None = None
     desc: str | None = None
     failure_kw: str | None = Field(None, max_length=200)
+    maintenance: list[dict] | None = None
+    maintenance: list[dict] | None = None
+    maintenance: list[dict] | None = None
+    maintenance: list[dict] | None = None
     filter_body: bool | None = None
     filter_subject: bool | None = None
     grace: td | None = Field(None, ge=60, le=31536000)
