@@ -30,6 +30,7 @@ class CreateCheckTestCase(BaseTestCase):
         return r
 
     def test_it_works(self) -> None:
+        # existing test remains
         r = self.post(
             {
                 "name": "Foo",
@@ -470,6 +471,12 @@ class CreateCheckTestCase(BaseTestCase):
             )
 
     def test_it_rejects_long_slug(self) -> None:
+        r = self.post(
+            {"name": "Foo", "slug": "a" * 101}, v=3, expect_fragment="slug is too long"
+        )
+
+    def test_it_rejects_nul_in_string(self) -> None:
+        self.post({"name": "Foo\x00Bar"}, expect_fragment="name contains NUL character")
         r = self.post(
             {"name": "Foo", "slug": "a" * 101}, v=3, expect_fragment="slug is too long"
         )

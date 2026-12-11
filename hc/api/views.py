@@ -81,9 +81,7 @@ class Spec(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def check_nulls(cls, data: dict[str, Any]) -> dict[str, Any]:
-        # Look for any null values in the incoming data. Replace them with a
-        # float. None of the fields have a float type, and we are using
-        # strict validation, so this will cause type validation to fail.
+        # Replace nulls with float to trigger type validation failure
         for k, v in data.items():
             if v is None:
                 data[k] = 0.0
@@ -128,6 +126,13 @@ class Spec(BaseModel):
 
         return v
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_nul(cls, v: Any, info) -> Any:
+        if isinstance(v, str) and "\x00" in v:
+            raise PydanticCustomError("nul_char", "contains NUL character")
+        return v
+
     def kind(self) -> str | None:
         if self.schedule:
             return guess_kind(self.schedule)
@@ -152,6 +157,7 @@ CUSTOM_ERRORS = {
     "cron_syntax": "%s is not a valid cron or OnCalendar expression",
     "tz_syntax": "%s is not a valid timezone",
     "time_delta_type": "%s is not a number",
+    "nul_char": "%s contains NUL character",
 }
 
 
@@ -379,11 +385,16 @@ def get_checks(request: ApiRequest) -> JsonResponse:
         q = q.prefetch_related(Prefetch("channel_set", queryset=channel_q))
 
     tags = set(request.GET.getlist("tag"))
+    # Reject NUL characters in tag query parameters
     for tag in tags:
+        if "\x00" in tag:
+            return JsonResponse({"error": "tag contains NUL character"}, status=400)
         # approximate filtering by tags
         q = q.filter(tags__contains=tag)
 
     if slug := request.GET.get("slug"):
+        if "\x00" in slug:
+            return JsonResponse({"error": "slug contains NUL character"}, status=400)
         q = q.filter(slug=slug)
 
     checks = []

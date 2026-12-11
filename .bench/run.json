@@ -1,0 +1,12 @@
+{
+  "run": "pydev-b1-healthchecks-easy-gpt-oss-120b-opencode",
+  "model": "gpt-oss-120b",
+  "client": "opencode",
+  "started": 1797014947,
+  "ended": 1797015318,
+  "minutes": 6,
+  "interventions": "0",
+  "outcome": "done",
+  "notes": "",
+  "base": "95aaa9e3fe63c648fbaad2c39d83f5ef4966e5e9"
+}

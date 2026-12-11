@@ -191,3 +191,20 @@ class ListChecksTestCase(BaseTestCase):
         self.assertEqual(len(doc["checks"]), 1)
         check = doc["checks"][0]
         self.assertEqual(check["name"], "Alice 1")
+
+    def test_it_rejects_nul_in_tag(self) -> None:
+        r = self.client.get("/api/v1/checks/?tag=bad\x00tag", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("tag contains NUL character", r.json()["error"])
+
+    def test_it_rejects_nul_in_slug(self) -> None:
+        r = self.client.get("/api/v1/checks/?slug=bad\x00slug", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("slug contains NUL character", r.json()["error"])
+        r = self.client.get("/api/v1/checks/?slug=alice-1", HTTP_X_API_KEY="X" * 32)
+        self.assertEqual(r.status_code, 200)
+
+        doc = r.json()
+        self.assertEqual(len(doc["checks"]), 1)
+        check = doc["checks"][0]
+        self.assertEqual(check["name"], "Alice 1")

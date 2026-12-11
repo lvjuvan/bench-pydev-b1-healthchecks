@@ -426,3 +426,16 @@ class UpdateCheckTestCase(BaseTestCase):
 
         self.check.refresh_from_db()
         self.assertEqual(self.check.slug, "foo")
+
+    def test_it_rejects_nul_in_string(self) -> None:
+        r = self.post(self.check.code, {"name": "Foo\x00Bar"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("name contains NUL character", r.json()["error"])
+        self.check.slug = "foo"
+        self.check.save()
+
+        r = self.post(self.check.code, {"name": "Bar"}, v=3)
+        self.assertEqual(r.status_code, 200)
+
+        self.check.refresh_from_db()
+        self.assertEqual(self.check.slug, "foo")
